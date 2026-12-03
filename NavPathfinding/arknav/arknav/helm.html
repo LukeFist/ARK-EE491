@@ -585,7 +585,7 @@ async function poll() {
     $("fakeAis").style.display = s.gnss && s.gnss.fake ? "" : "none";
     const ai = s.ais, at = ai ? ai.targets : [];
     $("ais").textContent = !at.length ? (s.gnss ? "no vessels" : "not read") :
-      (ai.action ? ai.action.replace("_", " ") + (ai.turn_deg ? ` ${ai.turn_deg} deg to starboard` : "") + "  " : "") +
+      (ai.action ? ai.action.replace("_", " ") + (ai.turn_deg ? ` ${Math.abs(ai.turn_deg)} deg to ${ai.turn_deg < 0 ? "port" : "starboard"}` : "") + "  " : "") +
       at.slice(0, 3).map(t => `${t.name || t.mmsi} ${t.range_m.toFixed(0)} m ${t.role.replace("_", " ")}` +
         (t.danger ? ` CPA ${t.cpa_m.toFixed(1)} m in ${t.tcpa_s.toFixed(0)} s` : "")).join(", ") +
       (at.length > 3 ? `  and ${at.length - 3} more` : "");

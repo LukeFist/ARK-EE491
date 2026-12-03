@@ -11,7 +11,7 @@ import time
 import urllib.error
 import urllib.request
 
-BASE = "http://rover.tail965f1e.ts.net:8833"   # set from --base in main
+BASE = "http://rover:8833"   # set from --base in main
 
 
 def call(path, body=None):

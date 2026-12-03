@@ -97,6 +97,7 @@ class GuidanceParams:
     pass_radius_m: float     # crossing the perpendicular inside this counts as passed
     freeze_radius_m: float   # inside this the heading holds the leg course
     slow_radius_m: float     # inside this the speed request is SLOW
+    slow_every_waypoint: bool = False   # True: SLOW before every waypoint, not only the last (before 18 Nov)
 
 
 # Every number here is UNCONFIRMED, see OPEN_ITEMS.md.
@@ -104,8 +105,15 @@ ROVER = GuidanceParams(lookahead_m=1.0, accept_radius_m=0.10, pass_radius_m=0.40
                        freeze_radius_m=0.30, slow_radius_m=0.60)
 # The rover steering by GPS (about 2 m error) instead of wheel odometry (centimetres):
 # the lookahead is several times the GPS error so the heading does not chase it.
+# slow_radius_m 3.5 (was 6.0, 18 Nov 2026): the rover coasts 7 cm from cruise (21 Oct), so with
+# a 3 m arrival radius slowing 3 m early only cost time (25 s at 0.12 m/s on 17 Nov).
 ROVER_GPS = GuidanceParams(lookahead_m=8.0, accept_radius_m=3.0, pass_radius_m=6.0,
-                           freeze_radius_m=4.0, slow_radius_m=6.0)
+                           freeze_radius_m=4.0, slow_radius_m=3.5)
+# Yesterday's GPS preset, restored by the helm's --dodge legacy.
+ROVER_GPS_LEGACY = GuidanceParams(lookahead_m=8.0, accept_radius_m=3.0, pass_radius_m=6.0,
+                                  freeze_radius_m=4.0, slow_radius_m=6.0, slow_every_waypoint=True)
+ROVER_LEGACY = GuidanceParams(lookahead_m=1.0, accept_radius_m=0.10, pass_radius_m=0.40,
+                              freeze_radius_m=0.30, slow_radius_m=0.60, slow_every_waypoint=True)
 SEA = GuidanceParams(lookahead_m=25.0, accept_radius_m=10.0, pass_radius_m=30.0,
                      freeze_radius_m=15.0, slow_radius_m=50.0)
 
@@ -224,5 +232,8 @@ class Guidance:
             heading = self.leg.course_deg + math.degrees(math.atan2(-self.cross_track_m, p.lookahead_m))
         heading %= 360.0
         error = None if fix.heading_true is None else wrap180(heading - fix.heading_true)
-        speed = SLOW if self.range_m <= p.slow_radius_m else CRUISE
+        # SLOW only before the waypoint where the vessel will stop: the last one of a route that is
+        # not a pattern. Waypoints passed on the way are passed at cruise (18 Nov 2026).
+        last = p.slow_every_waypoint or (self.index == len(self.route) - 1 and not self.loose)
+        speed = SLOW if last and self.range_m <= p.slow_radius_m else CRUISE
         return NavCommand(AUTO, speed, heading, error, self.target, self.index, len(self.route))

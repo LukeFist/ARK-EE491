@@ -194,7 +194,8 @@ def open_cldp(path=None, port=L4_PORT):
 class FakeL4:
     """CLDP's L4 as the Mac imagines it: the sim's true pose plus GPS and compass error.
 
-    truth() returns (lat, lon, heading_true, speed m/s). GPS error wanders
+    truth() returns (lat, lon, heading_true, speed m/s), optionally with the rate of
+    turn (degrees a minute, starboard positive) as a fifth value. GPS error wanders
     slowly like a real receiver's rather than jumping every fix. Every number
     is made up for dry runs; none is measured.
     """
@@ -253,7 +254,9 @@ class FakeL4:
 
     def snapshot(self):
         now = self.clock()
-        lat, lon, heading, speed = self.truth()
+        truth = self.truth()
+        lat, lon, heading, speed = truth[:4]
+        rot = truth[4] if len(truth) > 4 else None    # rate of turn, deg/min starboard positive, when the sim has it
         if self.gps_on and (self.fix is None or now - self.fix[0] >= self.fix_every):
             self._wander(now)
             dlat = self.err[1] / (1852.0 * 60.0)
@@ -271,7 +274,7 @@ class FakeL4:
                            cog_deg=self.fix[4], accuracy_m=self.accuracy_m)
             own["fix_age_s"] = age
         if self.heading is not None and now - self.heading[0] <= 5.0:   # red line 5: 5 s
-            own.update(heading_deg=self.heading[1], heading_age_s=now - self.heading[0])
+            own.update(heading_deg=self.heading[1], heading_age_s=now - self.heading[0], rot_deg_min=rot)
         return {"own": own, "targets": self._targets(now)}
 
 

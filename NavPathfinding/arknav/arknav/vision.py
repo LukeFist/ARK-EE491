@@ -31,6 +31,20 @@ until nothing is seen for `lost_s` (hysteresis).
 
 Obstacles (class "obstacle", Adam's cones) are placed the same way, in the base
 frame, and handed to obstacles.py each tick in `obstacle_sightings`.
+
+The capsule is not an obstacle (18 Nov 2026): on 17 Nov (run 2) the model
+reported the capsule as an "obstacle" too, in 581 of 583 frames that saw it,
+on the same bearing (within 4 deg) and at 0.72 of the capsule's range (the cone
+fit assumes a cone's size). An obstacle detection within capsule_mask_deg of a
+confident capsule detection in the same frame is logged and not used.
+
+Capsule sightings beyond the range fit (18 Nov 2026): Vision's capsule range
+fit holds to capsule_fit_m (7.8 m, 26 ft); on 17 Nov sightings came in at up to
+24 m. Their bearing is good and their range is not. So they count as seeing the
+capsule (the approach steers by the newest sighting's bearing) and they can form
+the track, but while the track window holds any sighting inside the fit, the
+track's position is the median of those alone. A track placed only from
+sightings beyond the fit is marked `far`.
 """
 
 import json
@@ -59,6 +73,8 @@ class VisionParams:
     lost_s: float = 5.0           # no sighting this long: capsule not seen
     camera_forward_m: float = 0.0  # camera ahead of the position reference
     camera_yaw_deg: float = 0.0    # camera axis minus the bow, starboard positive
+    capsule_mask_deg: float = 4.0  # an obstacle this close in bearing to a capsule in the same frame is the capsule
+    capsule_fit_m: float = 7.8     # the capsule range fit holds to here; beyond, the range only places a far track
 
 
 ROVER = VisionParams()
@@ -169,6 +185,9 @@ class Capsule:
     last_t: float = None         # helm clock of the newest confident sighting
     last: Sighting = None
     best_confidence: float = None
+    bx: float = None             # the track point in the base frame (odometry)
+    by: float = None
+    far: bool = False            # placed only from sightings beyond the range fit
 
 
 @dataclass
@@ -193,6 +212,7 @@ class VisionSource:
         self.last = VisionReading()
         self.new = []                 # (Detection, Sighting or None, frame_id) this tick, for the log
         self.obstacle_sightings = []  # confident obstacle Sightings this tick
+        self.masked = set()           # id() of this tick's obstacle detections taken to be the capsule
 
     def reset(self):
         """The map was reset: old sightings are in the old frame."""
@@ -251,16 +271,21 @@ class VisionSource:
         r = self.last
         self.new = []
         self.obstacle_sightings = []
+        self.masked = set()
         for got, t_wall, fid, dets in self.link.pop():
             r.last_msg_t, r.frame_id = got, fid
             r.latency_s = self.wall() - t_wall - (self.mono() - got)
             r.detections = dets
             r.frames += 1
             seen = False
+            caps = [d.bearing_rel_deg for d in dets if d.cls == "capsule" and d.confidence >= pr.min_confidence]
             for d in dets:
                 s = self.place(d, now) if d.cls in ("capsule", OBSTACLE) else None
                 self.new.append((d, s, fid))
                 if s is None or d.confidence < pr.min_confidence:
+                    continue
+                if d.cls == OBSTACLE and any(abs(wrap180(d.bearing_rel_deg - b)) <= pr.capsule_mask_deg for b in caps):
+                    self.masked.add(id(d))
                     continue
                 if d.cls == OBSTACLE:
                     self.obstacle_sightings.append(s)
@@ -278,16 +303,19 @@ class VisionSource:
             r.status = "alive"
         c = r.capsule
         if self.sightings:
-            xs = [s.x for s in self.sightings]
-            ys = [s.y for s in self.sightings]
+            near = [s for s in self.sightings if s.range_m <= pr.capsule_fit_m]
+            use = near or list(self.sightings)
+            xs = [s.x for s in use]
+            ys = [s.y for s in use]
             c.n = len(self.sightings)
             c.last = self.sightings[-1]
             c.last_t = c.last.t
             c.best_confidence = max(s.confidence for s in self.sightings)
             if c.x is not None or self._agreeing_frames(now) >= pr.track_min:
                 c.x, c.y = statistics.median(xs), statistics.median(ys)
-                c.spread_m = statistics.median(math.hypot(s.x - c.x, s.y - c.y)
-                                               for s in self.sightings)
+                c.bx, c.by = statistics.median(s.bx for s in use), statistics.median(s.by for s in use)
+                c.far = not near
+                c.spread_m = statistics.median(math.hypot(s.x - c.x, s.y - c.y) for s in use)
         else:
             c.n = 0
         if c.last_t is not None and now - c.last_t > pr.lost_s:
@@ -319,6 +347,7 @@ class VisionSource:
             "frames": r.frames,
             "frames_with_capsule": r.frames_with_capsule,
             "min_confidence": self.params.min_confidence,
+            "silent_s": self.params.silent_s,
             "detections": [{"class": d.cls, "bearing_rel_deg": d.bearing_rel_deg,
                             "range_m": d.range_m, "confidence": d.confidence, "zoom": d.zoom}
                            for d in r.detections],

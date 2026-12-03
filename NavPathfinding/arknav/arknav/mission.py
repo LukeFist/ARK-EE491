@@ -15,9 +15,12 @@ where, e.g. a KRUPS fix), "aboard", cancel. Everything else moves on by itself.
 
 Vision in each phase follows the 3 Nov table in NEXT.md: transit logs a
 capsule and does not divert; orbit and search start the approach on a capsule
-track; return ignores it. A lost track during the approach goes back to search
-a small square around where the capsule was last placed; silent Vision stops
-the vessel (the approach's latch).
+track; return ignores it. Out of sight during the approach, the vessel goes back
+and looks where the capsule was last seen (approach.py); only if it is not
+there does it search a small square around that spot. A capsule seen in transit
+and still remembered at the drop point is looked for there first (18 Nov 2026,
+the orchestrator's default, OPEN_ITEMS.md); the orbit starts if nothing is
+there. Silent Vision stops the vessel (the approach's latch).
 
 Navigation still outputs only waypoints, a heading and a speed request: every
 phase is a route handed to guidance.py, or the approach's heading. The mission
@@ -51,8 +54,15 @@ class MissionParams:
 ROVER = MissionParams(orbit_radius_m=1.0, orbit_points=8, search_spacing_m=1.0, search_radius_m=3.0,
                       reacquire_radius_m=1.0)
 # GPS outdoors: arrival 3 m and the fix 8 to 9 m off on 5 Nov; Vision ranges to 7.8 m.
-ROVER_GPS = MissionParams(orbit_radius_m=10.0, orbit_points=8, search_spacing_m=6.0, search_radius_m=9.0,
+# orbit_points 12 (was 8, 18 Nov 2026): on 8 points each corner is a 45 deg turn, past the rover drive's
+# 40 deg turn in place threshold, so the rover pivoted at every corner (scene simulator: 8 pivots a lap,
+# 7 with GPS wander). 12 points make 30 deg corners: 2 to 3 pivots a lap with GPS wander, still at cruise.
+# 16 points (22.5 deg) were no better with GPS wander: legs of 3.9 m are shorter than the GPS error.
+ROVER_GPS = MissionParams(orbit_radius_m=10.0, orbit_points=12, search_spacing_m=6.0, search_radius_m=9.0,
                           reacquire_radius_m=6.0)
+# The 17 Nov preset, with --dodge legacy (its drive turns in place past 20 deg anyway, and slows at every waypoint).
+ROVER_GPS_LEGACY = MissionParams(orbit_radius_m=10.0, orbit_points=8, search_spacing_m=6.0, search_radius_m=9.0,
+                                 reacquire_radius_m=6.0)
 SEA = MissionParams(orbit_radius_m=200.0, orbit_points=12, search_spacing_m=20.0, search_radius_m=200.0,
                     reacquire_radius_m=40.0)
 
@@ -111,6 +121,7 @@ class Mission:
         self.capsule_at = None    # (lat, lon) where the capsule was last placed
         self.laps = 0             # orbits or search passes completed in this phase
         self.capsule_logged = False
+        self.look_first = False   # the approach came from a transit sighting: orbit, not search, if nothing is there
         self.ended = None         # why the last mission ended
 
     @property
@@ -120,7 +131,7 @@ class Mission:
     def start(self, drop, home, transit=()):
         self.drop, self.home, self.transit = tuple(drop), tuple(home), [tuple(w) for w in transit]
         self.phase, self.search_centre, self.capsule_at = TRANSIT, None, None
-        self.laps, self.capsule_logged, self.ended = 0, False, None
+        self.laps, self.capsule_logged, self.ended, self.look_first = 0, False, None, False
         return self.transit + [self.drop]
 
     def orbit(self, here):

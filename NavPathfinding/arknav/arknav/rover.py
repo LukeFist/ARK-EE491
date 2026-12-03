@@ -8,6 +8,7 @@ imports this.
 Links, picked by the URL given to open_link():
 
     dry                      nothing sent; commands are only recorded
+    sim                      a simulated board and rover on the Mac (simboard.py), for rehearsals
     /dev/cu.usbserial-XXXX   USB cable from this Mac to the board, 115200 baud
     socket://127.0.0.1:5003  anything pyserial opens: Luke's mock ESP32, loop:// in tests
     http://192.168.4.1       the board's own Wi-Fi web server, GET /js?json=...
@@ -18,6 +19,7 @@ import math
 import time
 import urllib.parse
 import urllib.request
+from dataclasses import dataclass
 
 from arknav.frames import true_deg_to_heading
 from arknav.guidance import CRUISE, MANUAL, SLOW, STOP, STOPPED
@@ -102,6 +104,9 @@ class HttpLink:
 def open_link(url):
     if url in (None, "", "dry"):
         return DryLink()
+    if url == "sim":
+        from arknav.simboard import SimBoardLink   # simulation side only
+        return SimBoardLink()
     if url.startswith(("http://", "https://")):
         return HttpLink(url)
     return SerialLink(url)
@@ -309,14 +314,21 @@ class TurnRateLoop:
 
     Feedforward divides by the measured gain; the integral of the rate error
     makes up whatever the floor, the battery or a loose wheel takes away.
+
+    reset_on_reversal (the smooth drive, 18 Nov 2026): when the rate error turns
+    against the integral, the integral restarts from zero instead of unwinding
+    slowly. On 17 Nov the wheels stuck while the integral grew, then broke free
+    and the stored integral spun the rover 8 to 23 deg past the heading asked for
+    (helm_20261117-213307.csv, 21:36:10 to 21:36:23 UTC).
     """
 
-    def __init__(self, gain=TURN_GAIN, ki=TURN_KI, z_max=Z_MAX, i_max=None):
+    def __init__(self, gain=TURN_GAIN, ki=TURN_KI, z_max=Z_MAX, i_max=None, reset_on_reversal=False):
         self.gain = gain
         self.ki = ki
         self.z_max = z_max
         self.i_max = z_max if i_max is None else i_max   # cap on the correction, so stuck wheels do not wind it up
         self.integral = 0.0
+        self.reset_on_reversal = reset_on_reversal
 
     def command(self, v_want, r_want, r_real, dt):
         if abs(v_want) < REST_V and abs(r_want) < REST_R:
@@ -325,7 +337,10 @@ class TurnRateLoop:
             # turn wound the integral up into a spin (15 Oct 2026).
             self.integral = 0.0
             return 0.0
-        self.integral += self.ki * (r_want - r_real) * dt
+        err = r_want - r_real
+        if self.reset_on_reversal and err * self.integral < 0:
+            self.integral = 0.0
+        self.integral += self.ki * err * dt
         self.integral = max(-self.i_max, min(self.i_max, self.integral))
         z = r_want / self.gain + self.integral
         return max(-self.z_max, min(self.z_max, z))
@@ -352,29 +367,63 @@ def turn_in_place_rate(err, r_real):
     return r_want
 
 
+@dataclass(frozen=True)
+class RoverDrive:
+    """How the rover stand in makes the heading and speed asked for. Rover only, never sent to a boat."""
+    v_slow: float              # m/s for SLOW
+    v_cruise: float            # m/s for CRUISE
+    turn_in_place_deg: float   # heading error past this: stop and turn in place
+    turn_done_deg: float       # back to driving once under this
+    kp_drive: float            # rad/s of turn per radian of heading error while driving
+    r_drive_max: float         # rad/s
+    drive_i_max: float         # cap on the turn loop integral while driving
+    reset_on_reversal: bool    # restart the integral when the rate error turns against it
+
+
+# Yesterday's numbers (17 Nov and before), restored by the helm's --dodge legacy.
+LEGACY_DRIVE = RoverDrive(v_slow=0.12, v_cruise=0.30, turn_in_place_deg=20.0, turn_done_deg=4.0,
+                          kp_drive=1.0, r_drive_max=0.3, drive_i_max=Z_MAX, reset_on_reversal=False)
+# Smooth (18 Nov 2026), from the 17 Nov outdoor runs (helm_20261117-*.csv):
+# * At cruise (0.30 m/s) it steers while driving: heading errors of 10 to 12 deg closed in
+#   1.2 to 1.5 s with |Z| at most 0.6, then held within 3 deg for 6 to 8 s. The turn rate
+#   came out at 0.69 of Z (median, Z 0.2 to 0.5). So a modest error is steered out on the
+#   move: the pivot threshold goes from 20 to 40 deg.
+# * At slow (0.12 m/s) it barely steers: 0.07 to 0.17 of Z, the wheels stuck until |Z|
+#   reached about 1.0, then lurched at 0.5 rad/s. The integral never needed more than
+#   about 0.8 to break free, so it is capped at 1.2 while driving and restarts on reversal.
+# * Pivots ended while still turning at 0.3 to 1.1 rad/s and overshot 8 to 23 deg: the
+#   pivot now hands over to driving at 10 deg and lets the driving loop finish the turn.
+SMOOTH_DRIVE = RoverDrive(v_slow=0.12, v_cruise=0.30, turn_in_place_deg=40.0, turn_done_deg=10.0,
+                          kp_drive=1.0, r_drive_max=0.3, drive_i_max=1.2, reset_on_reversal=True)
+
+
 class RoverVessel:
     """The rover standing in for the partner team's boat: follows a NavCommand.
 
     Built for what the floor showed on 20 Oct 2026: turning in place by the
-    gyro works, turning while driving forward barely does. So far off the
-    commanded heading it turns in place first, then drives at the speed for the
-    request and trims the heading on the way. These numbers exist only for this
-    project and are never sent to a boat. Every one is UNCONFIRMED, see OPEN_ITEMS.md.
+    gyro works, turning while driving forward barely does at slow speed. So far
+    off the commanded heading it turns in place first, then drives at the speed
+    for the request and steers the rest of the way on the move. How far off is
+    far is the drive profile (SMOOTH_DRIVE by default, LEGACY_DRIVE for --dodge
+    legacy). These numbers exist only for this project and are never sent to a
+    boat. Every one is UNCONFIRMED, see OPEN_ITEMS.md.
     """
 
     kind = "rover"
-    V_SLOW = 0.12            # m/s for SLOW
-    V_CRUISE = 0.30          # m/s for CRUISE
     V_MANUAL_MAX = 0.5       # m/s at full manual throttle
     R_MANUAL_MAX = 0.8       # rad/s at full manual rudder
-    TURN_IN_PLACE_DEG = 20.0  # heading error past this: stop and turn in place
-    TURN_DONE_DEG = 4.0      # back to driving once under this
-    KP_DRIVE = 1.0           # rad/s of turn per radian of heading error while driving
-    R_DRIVE_MAX = 0.3        # rad/s
 
-    def __init__(self, turn_loop=None):
+    def __init__(self, turn_loop=None, drive=SMOOTH_DRIVE):
         self.loop = turn_loop or TurnRateLoop()
+        self.drive = drive
+        self.loop.reset_on_reversal = drive.reset_on_reversal
         self.phase = "idle"
+
+    # Kept so older code reading the class constants still works; the profile is what counts.
+    V_SLOW = LEGACY_DRIVE.v_slow
+    V_CRUISE = LEGACY_DRIVE.v_cruise
+    TURN_IN_PLACE_DEG = LEGACY_DRIVE.turn_in_place_deg
+    TURN_DONE_DEG = LEGACY_DRIVE.turn_done_deg
 
     def reset(self, heading=0.0):
         self.loop.integral = 0.0
@@ -383,10 +432,12 @@ class RoverVessel:
     def _set_phase(self, phase):
         if phase != self.phase:
             self.loop.integral = 0.0      # a fresh integral for every phase
-            self.loop.i_max = TURN_I_MAX if phase in ("turning", "facing") else self.loop.z_max
+            self.loop.i_max = TURN_I_MAX if phase in ("turning", "facing") else (
+                self.drive.drive_i_max if phase == "driving" else self.loop.z_max)
         self.phase = phase
 
     def follow(self, cmd, fix, dt):
+        d = self.drive
         r_real = fix.yaw_rate
         if cmd.mode == STOPPED:
             self._set_phase("stopped")
@@ -408,15 +459,15 @@ class RoverVessel:
             return 0.0, 0.0
         err_deg = cmd.heading_error_deg               # starboard positive
         err_left = math.radians(-err_deg)             # this frame turns left positive
-        if self.phase != "turning" and abs(err_deg) > self.TURN_IN_PLACE_DEG:
+        if self.phase != "turning" and abs(err_deg) > d.turn_in_place_deg:
             self._set_phase("turning")
-        elif self.phase == "turning" and abs(err_deg) < self.TURN_DONE_DEG:
+        elif self.phase == "turning" and abs(err_deg) < d.turn_done_deg:
             self._set_phase("driving")
         elif self.phase not in ("turning", "driving"):
             self._set_phase("driving")
         if self.phase == "turning":
             r_want = turn_in_place_rate(err_left, r_real)
             return 0.0, self.loop.command(0.0, r_want, r_real, dt)
-        v = self.V_SLOW if cmd.speed_request == SLOW else self.V_CRUISE
-        r_want = max(-self.R_DRIVE_MAX, min(self.R_DRIVE_MAX, self.KP_DRIVE * err_left))
+        v = d.v_slow if cmd.speed_request == SLOW else d.v_cruise
+        r_want = max(-d.r_drive_max, min(d.r_drive_max, d.kp_drive * err_left))
         return v, self.loop.command(v, r_want, r_real, dt)

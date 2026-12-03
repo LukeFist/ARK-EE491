@@ -2,7 +2,7 @@
 
     python3 -m arknav.route_trial                       # 20 m sides, first leg straight ahead, turning right
     python3 -m arknav.route_trial --side 15 --left
-    python3 -m arknav.route_trial --helm http://rover.tail965f1e.ts.net:8833
+    python3 -m arknav.route_trial --helm http://rover:8833
 
 Reads lat, lon and heading_true from a running helm's /api/state, builds
 three corners of an equilateral triangle from there, adds the start as the
