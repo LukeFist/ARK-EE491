@@ -1,0 +1,29 @@
+# ---------------------------------------------------------------------------
+# ARK merge conflict protection
+#
+# RECOMMENDED_PROBLEMS.md and system_flowchart.md are the two shared tracking
+# files every subsystem touches. To prevent conflicts when two people push at
+# the same time, these files use git's "union" merge strategy: git takes ALL
+# lines from both sides instead of declaring a conflict.
+#
+# HOW TO STAY SAFE — read before touching either file:
+#
+#   1. Each subsystem owns its own clearly-labelled section.
+#      Only edit your section — never reformat another person's section.
+#
+#   2. When marking something DONE, change only the status line in your block.
+#      Don't reorder, renumber, or reflow paragraphs you didn't write.
+#
+#   3. Never edit two different sections in the same commit.  One change per
+#      commit makes union merges clean and gives git the smallest diff to work
+#      with.
+#
+#   4. Pull before you push.  Union merge helps but is not magic — if two
+#      people edit the exact same line simultaneously it still conflicts.
+#
+#   5. If you do get a conflict marker (<<<<<<), resolve it by keeping BOTH
+#      blocks (that's what union would have done) and removing the markers.
+# ---------------------------------------------------------------------------
+
+RECOMMENDED_PROBLEMS.md  merge=union
+system_flowchart.md      merge=union

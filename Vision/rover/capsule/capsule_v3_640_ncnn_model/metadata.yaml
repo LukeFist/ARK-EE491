@@ -1,0 +1,21 @@
+description: Ultralytics YOLO26n model trained on /Users/adam/Documents/ARK-491/vision/capsule-range/data/yolo2/capsule_obstacle.yaml
+author: Ultralytics
+date: '2026-11-10T21:38:47.743085-05:00'
+version: 8.4.146
+license: AGPL-3.0 License (https://ultralytics.com/license)
+docs: https://docs.ultralytics.com
+stride: 32
+task: detect
+head: Detect
+batch: 1
+imgsz:
+- 640
+- 640
+names:
+  0: capsule
+  1: obstacle
+args:
+  batch: 1
+  quantize: null
+channels: 3
+end2end: false

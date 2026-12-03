@@ -1,0 +1,7 @@
+# CLDP + mock AIS traffic (Pi)
+pyserial
+pymavlink
+cryptography
+# Navigation (arknav helm)
+# uses pyserial only
+# Vision viewer: see Vision/rover/requirements.lock

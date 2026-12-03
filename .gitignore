@@ -1,0 +1,23 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+.venv/
+CLDP/output/
+shared/latest_vision_frame.jpg
+logs/
+.DS_Store
+**/.DS_Store
+
+# Generated per machine by mock/sensors/phone_gps.py;
+# specific to one machine's addresses, and the key must not be committed.
+phone_gps_cert.pem
+phone_gps_key.pem
+
+# Mission drop point / home — specific to wherever that session's test or
+# demo is happening, never the same between locations. See
+# ARK_HMI/mission_config.json.example for the format.
+ARK_HMI/mission_config.json
+
+# Personal drafting notes (final report, replies to teammates).
+notes/
+.claude/settings.local.json

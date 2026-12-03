@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARK Helm</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+<style>
+:root {
+  --bg: #f6f5f2; --panel: #ffffff; --ink: #1b1b19; --muted: #6b6a66; --line: #e2e0da;
+  --accent: #2a78d6; --warn: #b45309; --bad: #c0362c; --ok: #2f7d4f; --track: #2a78d6;
+  --grid: #ecebe6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121312; --panel: #1b1c1b; --ink: #ecebe6; --muted: #9a9993; --line: #2c2d2b;
+    --accent: #5b9df0; --warn: #e0a24a; --bad: #ef6b5f; --ok: #5cbf86; --track: #5b9df0;
+    --grid: #242523;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink);
+  font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; }
+header { display: flex; align-items: baseline; gap: 16px; padding: 16px 24px;
+  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+h1 { font-size: 18px; margin: 0; font-weight: 650; }
+.chip { font: 13px/1 ui-monospace, "SF Mono", Menlo, monospace; padding: 5px 8px;
+  border-radius: 6px; border: 1px solid var(--line); background: var(--panel); }
+.chip.ok { color: var(--ok); } .chip.warn { color: var(--warn); } .chip.bad { color: var(--bad); }
+main { display: grid; grid-template-columns: minmax(280px, 360px) 1fr; gap: 16px; padding: 16px 24px; }
+@media (max-width: 760px) { main { grid-template-columns: 1fr; padding: 16px; } header { padding: 16px; } }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; }
+h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+  margin: 0 0 12px; font-weight: 600; }
+.ctl { margin-bottom: 20px; }
+.ctl .row { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.ctl .val { font: 600 22px/1 ui-monospace, "SF Mono", Menlo, monospace; }
+.keys { color: var(--muted); font-size: 13px; }
+kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); border-bottom-width: 2px;
+  border-radius: 4px; padding: 1px 5px; background: var(--bg); color: var(--ink); }
+input[type=range] { width: 100%; accent-color: var(--accent); height: 28px; }
+.buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+button { font: inherit; padding: 10px; border-radius: 8px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--ink); cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button:disabled { opacity: 0.45; cursor: default; }
+button.stop { background: var(--bad); border-color: var(--bad); color: #fff; font-weight: 650; }
+.right { display: grid; gap: 16px; align-content: start; min-width: 0; }
+.readouts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+@media (max-width: 760px) { .readouts { grid-template-columns: 1fr 1fr; } }
+.readout .k { color: var(--muted); font-size: 13px; }
+.readout .v { font: 600 24px/1.2 ui-monospace, "SF Mono", Menlo, monospace; }
+.readout .u { color: var(--muted); font-size: 13px; }
+canvas { width: 100%; height: 100%; min-height: 320px; display: block; cursor: crosshair; }
+.ap { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.ap .fields { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; margin-top: 8px; }
+.ap input { font: 14px ui-monospace, "SF Mono", Menlo, monospace; padding: 9px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--ink); min-width: 0; width: 100%; }
+button.go { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 650; }
+.chip.auto { color: var(--accent); }
+.mapbox { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
+.maptabs { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.maptabs button { padding: 6px 10px; font-size: 13px; }
+.maptabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.maptabs .gap { flex: 1; }
+#world, #track { height: min(62vh, 640px); min-height: 360px; border-radius: 8px; }
+#mapNote { font: 13px ui-monospace, "SF Mono", Menlo, monospace; color: var(--muted); }
+#mapNote.bad { color: var(--bad); }
+.rov svg, .flag svg { display: block; overflow: visible; }
+.leaflet-tooltip.lbl { font: 12px ui-monospace, Menlo, monospace; padding: 2px 5px; }
+.wire { font: 13px/1.5 ui-monospace, "SF Mono", Menlo, monospace; word-break: break-all; }
+.wire .k { color: var(--muted); display: inline-block; min-width: 84px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ARK Helm</h1>
+  <span class="chip" id="link">link</span>
+  <span class="chip" id="mode">manual</span>
+  <span class="chip" id="input">input</span>
+</header>
+<main>
+  <section>
+    <h2>Controls</h2>
+    <div class="ctl">
+      <div class="row"><span>Throttle</span><span class="val" id="thrustVal">0%</span></div>
+      <input type="range" id="thrust" min="-100" max="100" step="5" value="0">
+      <div class="keys"><kbd>W</kbd> <kbd>S</kbd> or <kbd>↑</kbd> <kbd>↓</kbd>, 10% steps</div>
+    </div>
+    <div class="ctl">
+      <div class="row"><span>Rudder</span><span class="val" id="rudderVal">center</span></div>
+      <input type="range" id="rudder" min="-100" max="100" step="5" value="0">
+      <div class="keys"><kbd>A</kbd> <kbd>D</kbd> or <kbd>←</kbd> <kbd>→</kbd>, 25% steps</div>
+    </div>
+    <div class="buttons">
+      <button id="idle">Idle <kbd>Space</kbd></button>
+      <button id="center">Center <kbd>C</kbd></button>
+      <button id="stop" class="stop">Stop <kbd>Esc</kbd></button>
+      <button id="reset">Reset <kbd>R</kbd></button>
+      <button id="resume">Resume <kbd>G</kbd></button>
+      <button id="autopilot">Autopilot <kbd>P</kbd></button>
+      <button id="posSource" style="grid-column: span 2">Navigate by: odometry</button>
+    </div>
+    <div class="fields">
+      <input id="startHdg" placeholder="heading at Reset, ° true" inputmode="decimal">
+    </div>
+    <div class="ap">
+      <h2>Autopilot</h2>
+      <div class="keys">Target lat/lon, or click the map.</div>
+      <div class="fields">
+        <input id="tlat" placeholder="lat" inputmode="decimal">
+        <input id="tlon" placeholder="lon" inputmode="decimal">
+        <button id="go" class="go">Go</button>
+      </div>
+      <div class="keys">Or a range and a bearing from the bow, starboard positive.</div>
+      <div class="fields">
+        <input id="tahead" placeholder="metres" inputmode="decimal">
+        <input id="tbear" placeholder="bearing ° (0 ahead)" inputmode="decimal">
+        <button id="goAhead" class="go">Go</button>
+      </div>
+      <div class="keys">Stop short of the capsule by this many inches; 0 drives up to it.</div>
+      <div class="fields">
+        <input id="standoffIn" placeholder="inches (20 if blank)" inputmode="decimal">
+        <button id="approach" class="go">Approach capsule <kbd>V</kbd></button>
+      </div>
+    </div>
+    <div class="ap">
+      <h2>Mission</h2>
+      <div class="keys">Drop point lat/lon; home is where the vessel is at Start.</div>
+      <div class="fields">
+        <input id="mlat" placeholder="drop lat" inputmode="decimal">
+        <input id="mlon" placeholder="drop lon" inputmode="decimal">
+        <button id="mStart" class="go">Start</button>
+      </div>
+      <div class="buttons" style="margin-top:8px">
+        <button id="mDropped">Capsule dropped</button>
+        <button id="mAboard">Capsule aboard</button>
+        <button id="mCancel" style="grid-column: span 2">Cancel mission</button>
+      </div>
+    </div>
+    <div class="ap" id="fakeAis" style="display:none">
+      <h2>Made up AIS (fake L4)</h2>
+      <div class="buttons">
+        <button data-enc="crossing_starboard">Crossing from starboard</button>
+        <button data-enc="crossing_port">Crossing from port</button>
+        <button data-enc="head_on">Head on</button>
+        <button data-enc="overtaking">Overtaking us</button>
+        <button data-enc="stationary">Stopped ahead</button>
+        <button id="clearAis">Clear vessels</button>
+      </div>
+    </div>
+  </section>
+  <div class="right">
+    <section class="readouts">
+      <div class="readout"><div class="k">Speed</div><div class="v" id="v">0.00</div><div class="u">m/s</div></div>
+      <div class="readout"><div class="k">Turn rate</div><div class="v" id="r">0.00</div><div class="u" id="rDir">rad/s</div></div>
+      <div class="readout"><div class="k">Heading</div><div class="v" id="hdg">000</div><div class="u">° true</div></div>
+      <div class="readout"><div class="k">Run time</div><div class="v" id="t">0</div><div class="u">s</div></div>
+    </section>
+    <section class="mapbox">
+      <div class="maptabs">
+        <button id="viewWorld">World</button>
+        <button id="viewLocal">Local</button>
+        <span class="keys" style="margin-left:10px">Click sets</span>
+        <button id="clickTarget">Target</button>
+        <button id="clickDrop">Drop point</button>
+        <span class="gap"></span>
+        <button id="follow">Follow rover</button>
+      </div>
+      <div id="world"></div>
+      <canvas id="track"></canvas>
+      <div id="mapNote"></div>
+    </section>
+    <section class="wire">
+      <div><span class="k">position</span><span id="pos">none</span></div>
+      <div><span class="k">gps</span><span id="gps">not read</span></div>
+      <div><span class="k">vision</span><span id="vis">not read</span></div>
+      <div><span class="k">approach</span><span id="appr">off</span></div>
+      <div><span class="k">mission</span><span id="mis">none</span></div>
+      <div><span class="k">ais</span><span id="ais">none</span></div>
+      <div><span class="k">target</span><span id="tgt">none</span></div>
+      <div><span class="k">command</span><span id="cmd">none</span></div>
+      <div><span class="k">progress</span><span id="prog">none</span></div>
+      <div><span class="k">alerts</span><span id="alerts">none</span></div>
+      <div><span class="k">sent</span><span id="sent">none</span></div>
+      <div><span class="k">count</span><span id="count">0</span></div>
+      <div><span class="k">rover</span><span id="fb">no feedback</span></div>
+      <div><span class="k">error</span><span id="err">none</span></div>
+    </section>
+  </div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const thrustEl = $("thrust"), rudderEl = $("rudder");
+let visible = !document.hidden;
+let mode = null;       // follows the server; only a key or slider here takes the helm
+let localAt = 0;       // when this page last changed the mode itself
+
+function pct(n) { return Math.round(n) + "%"; }
+function showControls() {
+  const t = +thrustEl.value;
+  $("thrustVal").textContent = t < 0 ? pct(-t) + " astern" : pct(t);
+  const r = +rudderEl.value;
+  $("rudderVal").textContent = r === 0 ? "center" : pct(Math.abs(r)) + (r < 0 ? " left" : " right");
+}
+function takeHelm() { mode = "manual"; localAt = Date.now(); }
+function setThrust(n) { takeHelm(); thrustEl.value = Math.max(-100, Math.min(100, n)); showControls(); push(); }
+function setRudder(n) { takeHelm(); rudderEl.value = Math.max(-100, Math.min(100, n)); showControls(); push(); }
+
+// Rudder slider: left of center turns left. Physics steer is positive to the left.
+function push() {
+  if (!visible || mode !== "manual") return;
+  fetch("/api/helm", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ thrust: thrustEl.value / 100, steer: -rudderEl.value / 100 }) }).catch(() => {});
+}
+function stop() {
+  mode = "manual"; localAt = Date.now();
+  thrustEl.value = 0; rudderEl.value = 0; showControls();
+  fetch("/api/stop", { method: "POST", body: "{}" }).catch(() => {});
+}
+
+thrustEl.addEventListener("input", () => { takeHelm(); showControls(); push(); });
+rudderEl.addEventListener("input", () => { takeHelm(); showControls(); push(); });
+function target(body) {
+  mode = "auto"; localAt = Date.now();
+  return fetch("/api/target", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body) }).then(r => r.json()).then(j => {
+      if (j.error) note("target refused: " + j.error, true);
+      else note(`target ${j.target[0].toFixed(6)}, ${j.target[1].toFixed(6)}` + (j.latched ? "  stored, stopped until Resume" : ""));
+      return j;
+    }).catch(() => { note("target not sent: helm server not answering", true); return { error: "no answer" }; });
+}
+function note(text, bad) { $("mapNote").textContent = text; $("mapNote").className = bad ? "bad" : ""; }
+$("go").onclick = () => {
+  const lat = parseFloat($("tlat").value), lon = parseFloat($("tlon").value);
+  if (isFinite(lat) && isFinite(lon)) target({ lat, lon });
+};
+$("goAhead").onclick = () => {
+  const m = parseFloat($("tahead").value), b = parseFloat($("tbear").value || "0");
+  if (isFinite(m) && m > 0 && isFinite(b)) target({ range_m: m, bearing_rel_deg: b });
+};
+$("idle").onclick = () => setThrust(0);
+$("center").onclick = () => setRudder(0);
+$("stop").onclick = stop;
+function reset() {
+  mode = "manual"; localAt = Date.now();
+  thrustEl.value = 0; rudderEl.value = 0; showControls();
+  const h = parseFloat($("startHdg").value);
+  const body = isFinite(h) ? { heading_true: h } : {};
+  fetch("/api/reset", { method: "POST", headers: { "X-Helm-Page": "1" }, body: JSON.stringify(body) }).catch(() => {});
+}
+$("reset").onclick = reset;
+function resume() { localAt = 0; fetch("/api/resume", { method: "POST", body: "{}" }).catch(() => {}); }
+function autopilot() { localAt = 0; fetch("/api/override_off", { method: "POST", body: "{}" }).catch(() => {}); }
+$("resume").onclick = resume;
+$("autopilot").onclick = autopilot;
+let navPosition = "odometry";
+$("posSource").onclick = () => {
+  const source = navPosition === "gps" ? "odometry" : "gps";
+  fetch("/api/position", { method: "POST", body: JSON.stringify({ source }) }).then(r => r.json())
+    .then(j => { if (j.error) $("pos").textContent = j.error; }).catch(() => {});
+};
+function approach() {
+  mode = "auto"; localAt = Date.now();
+  const inches = parseFloat($("standoffIn").value);
+  const body = isFinite(inches) && inches >= 0 ? { standoff_m: inches * 0.0254 } : {};
+  fetch("/api/approach", { method: "POST", body: JSON.stringify(body) }).then(r => r.json())
+    .then(j => { $("appr").textContent = j.error ? "not started: " + j.error : j.state; }).catch(() => {});
+}
+$("approach").onclick = approach;
+function mission(body) {
+  fetch("/api/mission", { method: "POST", body: JSON.stringify(body) }).then(r => r.json())
+    .then(j => { if (j.error) $("mis").textContent = "refused: " + j.error; }).catch(() => {});
+}
+$("mStart").onclick = () => {
+  const lat = parseFloat($("mlat").value), lon = parseFloat($("mlon").value);
+  if (isFinite(lat) && isFinite(lon)) { mode = "auto"; localAt = Date.now(); mission({ event: "start", drop: { lat, lon } }); }
+};
+$("mDropped").onclick = () => mission({ event: "dropped" });
+$("mAboard").onclick = () => mission({ event: "aboard" });
+$("mCancel").onclick = () => mission({ event: "cancel" });
+document.querySelectorAll("[data-enc]").forEach(b => b.onclick = () =>
+  fetch("/api/fake_l4", { method: "POST", body: JSON.stringify({ encounter: b.dataset.enc }) }).catch(() => {}));
+$("clearAis").onclick = () => fetch("/api/fake_l4", { method: "POST", body: JSON.stringify({ clear_vessels: true }) }).catch(() => {});
+
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target.tagName === "INPUT") {
+    if (e.key === "Enter") e.target.id === "standoffIn" ? approach() : e.target.id === "startHdg" ? reset() :
+      $(e.target.id === "mlat" || e.target.id === "mlon" ? "mStart" : e.target.id === "tahead" || e.target.id === "tbear" ? "goAhead" : "go").click();
+    return;
+  }
+  const k = e.key.toLowerCase();
+  const map = {
+    w: () => setThrust(+thrustEl.value + 10), arrowup: () => setThrust(+thrustEl.value + 10),
+    s: () => setThrust(+thrustEl.value - 10), arrowdown: () => setThrust(+thrustEl.value - 10),
+    a: () => setRudder(+rudderEl.value - 25), arrowleft: () => setRudder(+rudderEl.value - 25),
+    d: () => setRudder(+rudderEl.value + 25), arrowright: () => setRudder(+rudderEl.value + 25),
+    " ": () => setThrust(0), c: () => setRudder(0), escape: stop, r: reset, g: resume, p: autopilot, v: approach,
+  };
+  if (map[k]) { e.preventDefault(); map[k](); }
+});
+// Manual helm zeroes when the tab is hidden, so coming back does not resume the old throttle.
+document.addEventListener("visibilitychange", () => {
+  visible = !document.hidden;
+  if (!visible && mode === "manual") { thrustEl.value = 0; rudderEl.value = 0; showControls(); }
+});
+setInterval(push, 200);
+
+const canvas = $("track"), ctx = canvas.getContext("2d");
+let view = null;   // last map transform, for turning a click into metres
+canvas.addEventListener("click", e => {
+  if (!view) return;
+  const rect = canvas.getBoundingClientRect();
+  const east = view.cx + (e.clientX - rect.left - view.w / 2) / view.scale;
+  const north = view.cy - (e.clientY - rect.top - view.h / 2) / view.scale;
+  if (clickSets === "drop" && last && last.origin) setDrop(toLatLon(last.origin, [east, north]));
+  else target({ east_m: east, north_m: north });
+});
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+function draw(s) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== w * dpr || canvas.height !== h * dpr) { canvas.width = w * dpr; canvas.height = h * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const pts = s.track.concat([[s.x, s.y]]);
+  const capXY = s.vision && s.vision.capsule && s.vision.capsule.tracked ? [s.vision.capsule.x, s.vision.capsule.y] : null;
+  let ext = s.target_xy ? pts.concat([s.target_xy]) : pts;
+  if (capXY) ext = ext.concat([capXY]);
+  // AIS vessels within 3x the span of everything else are drawn; farther ones only listed.
+  const ais = (s.ais && s.ais.targets || []).filter(t => t.xy);
+  const near = ais.filter(t => t.range_m < 60 || t.danger);
+  ext = ext.concat(near.map(t => t.xy));
+  // The source not steering, drawn as a hollow dot: GPS while on odometry, odometry while on GPS.
+  const other = s.nav_position === "gps" ? (s.odometry_xy && ["odometry", s.odometry_xy]) :
+    (s.gps_xy && ["GPS", s.gps_xy]);
+  if (other) ext = ext.concat([other[1]]);
+  let minX = Math.min(...ext.map(p => p[0])), maxX = Math.max(...ext.map(p => p[0]));
+  let minY = Math.min(...ext.map(p => p[1])), maxY = Math.max(...ext.map(p => p[1]));
+  const cx = (minX + maxX) / 2, cy = (minY + maxY) / 2;
+  const span = Math.max(4, (maxX - minX) * 1.3, (maxY - minY) * 1.3);
+  const scale = Math.min(w, h) / span;
+  const X = x => w / 2 + (x - cx) * scale, Y = y => h / 2 - (y - cy) * scale;
+  view = { cx, cy, scale, w, h };
+
+  const step = span > 40 ? 10 : span > 12 ? 5 : 1;
+  ctx.strokeStyle = css("--grid"); ctx.lineWidth = 1; ctx.beginPath();
+  for (let gx = Math.floor((cx - span) / step) * step; gx <= cx + span; gx += step) { ctx.moveTo(X(gx), 0); ctx.lineTo(X(gx), h); }
+  for (let gy = Math.floor((cy - span) / step) * step; gy <= cy + span; gy += step) { ctx.moveTo(0, Y(gy)); ctx.lineTo(w, Y(gy)); }
+  ctx.stroke();
+  ctx.fillStyle = css("--muted"); ctx.font = "12px ui-monospace, Menlo, monospace";
+  ctx.fillText(`grid ${step} m   north up`, 10, h - 10);
+
+  if (s.target_xy) {
+    const tx = X(s.target_xy[0]), ty = Y(s.target_xy[1]);
+    const done = s.guidance && s.guidance.status === "arrived";
+    ctx.strokeStyle = done ? css("--ok") : css("--warn"); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(tx, ty, Math.max(3, s.arrival_radius_m * scale), 0, 2 * Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(tx - 6, ty); ctx.lineTo(tx + 6, ty); ctx.moveTo(tx, ty - 6); ctx.lineTo(tx, ty + 6); ctx.stroke();
+    if (s.mode === "auto" && !done) {
+      ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.moveTo(X(s.x), Y(s.y)); ctx.lineTo(tx, ty); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+  if (capXY) {
+    ctx.fillStyle = css("--accent");
+    ctx.beginPath(); ctx.arc(X(capXY[0]), Y(capXY[1]), 6, 0, 2 * Math.PI); ctx.fill();
+    ctx.font = "12px ui-monospace, Menlo, monospace";
+    ctx.fillText("capsule", X(capXY[0]) + 9, Y(capXY[1]) + 4);
+  }
+  if (other) {
+    const ox = X(other[1][0]), oy = Y(other[1][1]);
+    const acc = other[0] === "GPS" && s.gnss && s.gnss.accuracy_m ? s.gnss.accuracy_m * scale : 0;
+    ctx.strokeStyle = css("--muted"); ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(ox, oy, 6, 0, 2 * Math.PI); ctx.stroke();
+    if (acc > 8) { ctx.setLineDash([3, 4]); ctx.beginPath(); ctx.arc(ox, oy, acc, 0, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.fillStyle = css("--muted"); ctx.font = "12px ui-monospace, Menlo, monospace";
+    ctx.fillText(other[0], ox + 9, oy + 4);
+  }
+  near.forEach(t => {
+    const tx = X(t.xy[0]), ty = Y(t.xy[1]);
+    ctx.strokeStyle = ctx.fillStyle = t.danger ? css("--bad") : css("--muted"); ctx.lineWidth = 1.5;
+    if (t.cog_true != null && t.sog_m_s > 0.05) {
+      const ta = (90 - t.cog_true) * Math.PI / 180, l = 10;
+      ctx.beginPath();
+      ctx.moveTo(tx + l * Math.cos(ta), ty - l * Math.sin(ta));
+      ctx.lineTo(tx + l * 0.6 * Math.cos(ta + 2.5), ty - l * 0.6 * Math.sin(ta + 2.5));
+      ctx.lineTo(tx + l * 0.6 * Math.cos(ta - 2.5), ty - l * 0.6 * Math.sin(ta - 2.5));
+      ctx.closePath(); ctx.stroke();
+      // where it will be in 30 s
+      ctx.setLineDash([2, 3]); ctx.beginPath(); ctx.moveTo(tx, ty);
+      ctx.lineTo(tx + t.sog_m_s * 30 * scale * Math.cos(ta), ty - t.sog_m_s * 30 * scale * Math.sin(ta)); ctx.stroke();
+      ctx.setLineDash([]);
+    } else {
+      ctx.strokeRect(tx - 5, ty - 5, 10, 10);
+    }
+    ctx.font = "12px ui-monospace, Menlo, monospace";
+    ctx.fillText(t.name || String(t.mmsi), tx + 9, ty + 4);
+  });
+  ctx.strokeStyle = css("--track"); ctx.lineWidth = 2; ctx.beginPath();
+  pts.forEach((p, i) => i ? ctx.lineTo(X(p[0]), Y(p[1])) : ctx.moveTo(X(p[0]), Y(p[1])));
+  ctx.stroke();
+
+  const a = (90 - s.heading_true) * Math.PI / 180, L = 14;
+  const bx = X(s.x), by = Y(s.y);
+  ctx.fillStyle = css("--ink"); ctx.beginPath();
+  ctx.moveTo(bx + L * Math.cos(a), by - L * Math.sin(a));
+  ctx.lineTo(bx + L * 0.6 * Math.cos(a + 2.5), by - L * 0.6 * Math.sin(a + 2.5));
+  ctx.lineTo(bx + L * 0.6 * Math.cos(a - 2.5), by - L * 0.6 * Math.sin(a - 2.5));
+  ctx.closePath(); ctx.fill();
+}
+
+// World map: tiles load in the browser, so it needs internet on the computer showing this page.
+let last = null;
+let mapView = localStorage.getItem("helmMapView") || "world";
+let clickSets = "target";
+let follow = true;
+const M_PER_DEG_LAT = 1852 * 60;
+function toLatLon(o, xy) {
+  return [o[0] + xy[1] / M_PER_DEG_LAT, o[1] + xy[0] / (M_PER_DEG_LAT * Math.max(Math.cos(o[0] * Math.PI / 180), 1e-6))];
+}
+let world = null, W = {};
+if (window.L) {
+  const tiles = {
+    Satellite: L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { maxNativeZoom: 19, maxZoom: 22, attribution: "Imagery © Esri, Maxar, Earthstar Geographics" }),
+    Terrain: L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+      { maxNativeZoom: 17, maxZoom: 22, attribution: "© OpenStreetMap contributors, SRTM | © OpenTopoMap (CC-BY-SA)" }),
+    Streets: L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      { maxNativeZoom: 19, maxZoom: 22, attribution: "© OpenStreetMap contributors" }),
+  };
+  // keyboard off: the arrow keys drive the rover, not the map
+  world = L.map("world", { keyboard: false, zoomControl: true, maxZoom: 22 }).setView([20, 0], 2);
+  const base = tiles[localStorage.getItem("helmTiles")] || tiles.Satellite;
+  base.addTo(world);
+  L.control.layers(tiles, null, { position: "topright" }).addTo(world);
+  world.on("baselayerchange", e => localStorage.setItem("helmTiles", e.name));
+  L.control.scale({ imperial: true, metric: true }).addTo(world);
+  world.on("dragstart", () => { follow = false; showTabs(); });
+  const ink = "#fff", line = "#111";
+  // the map is laid out after Leaflet measures it; re-measure whenever its box changes
+  new ResizeObserver(() => world.invalidateSize()).observe($("world"));
+  W.track = L.polyline([], { color: "#3fd0ff", weight: 3 }).addTo(world);
+  W.route = L.polyline([], { color: "#ffd23f", weight: 2.5, dashArray: "6 6" }).addTo(world);
+  W.leg = L.polyline([], { color: "#ffd23f", weight: 2.5, dashArray: "4 6" }).addTo(world);
+  W.arrival = L.circle([0, 0], { radius: 1, color: "#e0a24a", weight: 1.5, fill: false });
+  W.gpsAcc = L.circle([0, 0], { radius: 1, color: "#fff", weight: 1, dashArray: "3 4", fillOpacity: 0.08 });
+  W.gps = L.circleMarker([0, 0], { radius: 5, color: "#fff", weight: 2, fill: false });
+  W.extras = L.layerGroup().addTo(world);
+  W.rover = L.marker([0, 0], { interactive: false, zIndexOffset: 1000, icon: L.divIcon({ className: "rov", iconSize: [40, 40], iconAnchor: [20, 20],
+    html: `<svg width="40" height="40" viewBox="-20 -20 40 40"><path class="arrow" d="M0,-17 L11,13 L0,6 L-11,13 Z" fill="#ffd23f" stroke="${line}" stroke-width="2.5" stroke-linejoin="round"/></svg>` }) });
+  const flagIcon = color => L.divIcon({ className: "flag", iconSize: [34, 44], iconAnchor: [5, 42],
+    html: `<svg width="34" height="44" viewBox="0 0 34 44"><path d="M5,42 L5,3" stroke="${line}" stroke-width="4" stroke-linecap="round"/><path d="M5,42 L5,3" stroke="${ink}" stroke-width="1.5" stroke-linecap="round"/><path d="M6,4 L31,12 L6,21 Z" fill="${color}" stroke="${line}" stroke-width="1.5" stroke-linejoin="round"/></svg>` });
+  W.flag = L.marker([0, 0], { interactive: false, icon: flagIcon("#d93a2b") });
+  W.dropFlag = L.marker([0, 0], { interactive: false, icon: flagIcon("#2f7d4f") });
+  W.flagIcon = flagIcon;
+  W.centred = false;
+  world.on("click", e => {
+    const lat = e.latlng.lat, lon = L.Util.wrapNum(e.latlng.lng, [-180, 180], true);
+    if (clickSets === "drop") { setDrop([lat, lon]); return; }
+    $("tlat").value = lat.toFixed(6); $("tlon").value = lon.toFixed(6);
+    W.flag.setLatLng([lat, lon]).addTo(world);
+    target({ lat, lon }).then(j => { if (j.error && !(last && last.target)) W.flag.remove(); });
+  });
+} else {
+  mapView = "local";
+}
+function setDrop(ll) {
+  $("mlat").value = ll[0].toFixed(6); $("mlon").value = ll[1].toFixed(6);
+  if (world) W.dropFlag.setLatLng(ll).addTo(world);
+  note(`drop point ${ll[0].toFixed(6)}, ${ll[1].toFixed(6)}  press Start in Mission`);
+}
+function showTabs() {
+  $("viewWorld").className = mapView === "world" ? "on" : "";
+  $("viewLocal").className = mapView === "local" ? "on" : "";
+  $("clickTarget").className = clickSets === "target" ? "on" : "";
+  $("clickDrop").className = clickSets === "drop" ? "on" : "";
+  $("follow").className = follow ? "on" : "";
+  $("follow").style.display = mapView === "world" ? "" : "none";
+  $("world").style.display = mapView === "world" ? "" : "none";
+  canvas.style.display = mapView === "local" ? "" : "none";
+  $("viewWorld").disabled = !world;
+  if (!world) $("viewWorld").title = "World map needs internet on this computer";
+}
+function setView(v) {
+  mapView = v; localStorage.setItem("helmMapView", v); showTabs();
+  if (v === "world" && world) world.invalidateSize();
+  if (last) v === "world" && world ? drawWorld(last) : draw(last);
+}
+$("viewWorld").onclick = () => setView("world");
+$("viewLocal").onclick = () => setView("local");
+$("clickTarget").onclick = () => { clickSets = "target"; showTabs(); };
+$("clickDrop").onclick = () => { clickSets = "drop"; showTabs(); };
+$("follow").onclick = () => { follow = !follow; showTabs(); if (follow && last && last.lat != null) world.panTo([last.lat, last.lon]); };
+
+function drawWorld(s) {
+  const o = s.origin, here = s.lat == null ? null : [s.lat, s.lon];
+  if (!here) {
+    W.rover.remove();
+    if (!$("mapNote").textContent) note("no position yet");
+  } else {
+    W.rover.setLatLng(here).addTo(world);
+    const el = W.rover.getElement();
+    if (el) el.querySelector(".arrow").setAttribute("transform", `rotate(${s.heading_true})`);
+    if (!W.centred) { world.setView(here, 19); W.centred = true; }
+    else if (follow && !world.getBounds().pad(-0.2).contains(here)) world.panTo(here);
+  }
+  W.track.setLatLngs(o ? s.track.map(p => toLatLon(o, p)) : []);
+  const tgt = s.target;
+  if (tgt) {
+    W.flag.setLatLng(tgt).addTo(world);
+    W.arrival.setLatLng(tgt).setRadius(s.arrival_radius_m).addTo(world);
+    const done = s.progress && s.progress.status === "arrived";
+    W.arrival.setStyle({ color: done ? "#5cbf86" : "#e0a24a" });
+    W.leg.setLatLngs(here && s.mode === "auto" && !done ? [here, tgt] : []);
+  } else {
+    W.flag.remove(); W.arrival.remove(); W.leg.setLatLngs([]);
+  }
+  W.route.setLatLngs(s.route && s.route.length > 1 ? s.route : []);
+  const gn = s.gnss;
+  if (gn && gn.has_fix && gn.lat != null) {
+    W.gps.setLatLng([gn.lat, gn.lon]).addTo(world);
+    if (gn.accuracy_m) W.gpsAcc.setLatLng([gn.lat, gn.lon]).setRadius(gn.accuracy_m).addTo(world); else W.gpsAcc.remove();
+    W.gps.bindTooltip("GPS" + (gn.accuracy_m ? ` ±${(gn.accuracy_m * 3.281).toFixed(0)} ft` : ""), { className: "lbl", direction: "right" });
+  } else { W.gps.remove(); W.gpsAcc.remove(); }
+  W.extras.clearLayers();
+  const dot = (ll, color, label) => L.circleMarker(ll, { radius: 6, color: "#fff", weight: 1.5, fillColor: color, fillOpacity: 1, interactive: true })
+    .bindTooltip(label, { className: "lbl", direction: "right" }).addTo(W.extras);
+  const ms = s.mission;
+  if (ms && ms.phase) {
+    W.dropFlag.remove();
+    if (ms.drop) L.marker(ms.drop, { interactive: false, icon: W.flagIcon("#2f7d4f") }).addTo(W.extras);
+    if (ms.home) dot(ms.home, "#6b6a66", "home");
+    if (ms.search_centre) dot(ms.search_centre, "#b45309", "search centre");
+    if (ms.capsule_at) dot(ms.capsule_at, "#2a78d6", "capsule placed");
+  }
+  const vc = s.vision && s.vision.capsule;
+  if (o && vc && vc.tracked && vc.x != null) dot(toLatLon(o, [vc.x, vc.y]), "#2a78d6", "capsule");
+  ((s.ais && s.ais.targets) || []).forEach(t => {
+    if (t.lat == null) return;
+    dot([t.lat, t.lon], t.danger ? "#c0362c" : "#9a9993", (t.name || String(t.mmsi)) + "  " + t.role.replace("_", " "));
+  });
+}
+showTabs();
+
+async function poll() {
+  try {
+    const s = await (await fetch("/api/state")).json();
+    if (Date.now() - localAt > 500) mode = s.mode;
+    if (mode === "auto" && s.mode === "auto") {
+      thrustEl.value = Math.round(s.thrust * 100); rudderEl.value = Math.round(-s.steer * 100); showControls();
+    }
+    const g = s.guidance;
+    const m = $("mode");
+    const pr = s.progress;
+    m.textContent = s.latched ? "stopped: " + s.latch_reason : s.mode === "manual" ? "manual" : "autopilot " + (pr ? pr.status : "");
+    m.className = "chip " + (s.latched ? "bad" : s.mode === "auto" ? "auto" : "");
+    navPosition = s.nav_position;
+    $("posSource").textContent = "Navigate by: " + (s.nav_position === "gps" ? "GPS" : s.nav_position);
+    $("posSource").disabled = !s.gnss;
+    $("pos").textContent = s.lat == null ? "no fix" : `${s.lat.toFixed(6)}, ${s.lon.toFixed(6)}  from ${s.nav_position}`;
+    const deg = n => n == null ? "none" : String(Math.round(n) % 360).padStart(3, "0") + "°";
+    const gn = s.gnss, num = (n, d, u) => n == null ? "none" : n.toFixed(d) + " " + u;
+    $("gps").textContent = !gn ? "not read" : (gn.fake ? "FAKE  " : "") + (gn.has_fix ? "fix" : "no fix") +
+      `  accuracy ${num(gn.accuracy_m, 1, "m")}  age ${num(gn.fix_age_s, 1, "s")}  compass ${deg(gn.compass_true)}` +
+      `  age ${num(gn.heading_age_s, 1, "s")}` + (gn.error ? "  error " + gn.error : "");
+    const vs = s.vision, vc = vs && vs.capsule;
+    const sign = n => (n > 0 ? "+" : "") + Math.round(n) + "°";
+    $("vis").textContent = !vs ? "not read" : vs.status === "never" ? `nothing on UDP ${vs.port}` :
+      vs.status + `  age ${num(vs.age_s, 1, "s")}  frames ${vs.frames}  with capsule ${vs.frames_with_capsule}` +
+      (vs.detections.length ? "  now " + vs.detections.map(d => `${d.class} ${(d.confidence * 100).toFixed(0)}% ` +
+        `${d.range_m == null ? "edge" : d.range_m.toFixed(2) + " m"} ${sign(d.bearing_rel_deg)}`).join(", ") : "  now none") +
+      (!vc ? "" : vc.tracked && vc.range_m != null ?
+        `  capsule ${vc.range_m.toFixed(2)} m ${sign(vc.bearing_rel_deg)} off bow  from ${vc.n} sightings, spread ${vc.spread_m.toFixed(2)} m` :
+        `  capsule ${vc.n} sightings`) + (vs.bad ? `  bad messages ${vs.bad}` : "");
+    const ap = s.approach;
+    if (ap && (ap.state || ap.ended)) $("appr").textContent = (ap.state || "ended: " + ap.ended) +
+      `  stop short by ${(ap.standoff_m / 0.0254).toFixed(0)} in` + (ap.capsule_range_m != null ? `  capsule ${(ap.capsule_range_m / 0.0254).toFixed(0)} in away` : "");
+    const ms = s.mission;
+    if (ms && (ms.phase || ms.ended)) $("mis").textContent = ms.phase ? ms.phase + (ms.laps ? `  laps ${ms.laps}` : "") +
+      (ms.search_centre ? `  search round ${ms.search_centre[0].toFixed(6)}, ${ms.search_centre[1].toFixed(6)}` : "") :
+      "ended: " + ms.ended;
+    $("fakeAis").style.display = s.gnss && s.gnss.fake ? "" : "none";
+    const ai = s.ais, at = ai ? ai.targets : [];
+    $("ais").textContent = !at.length ? (s.gnss ? "no vessels" : "not read") :
+      (ai.action ? ai.action.replace("_", " ") + (ai.turn_deg ? ` ${ai.turn_deg} deg to starboard` : "") + "  " : "") +
+      at.slice(0, 3).map(t => `${t.name || t.mmsi} ${t.range_m.toFixed(0)} m ${t.role.replace("_", " ")}` +
+        (t.danger ? ` CPA ${t.cpa_m.toFixed(1)} m in ${t.tcpa_s.toFixed(0)} s` : "")).join(", ") +
+      (at.length > 3 ? `  and ${at.length - 3} more` : "");
+    $("tgt").textContent = !s.target ? "none" : `${s.target[0].toFixed(6)}, ${s.target[1].toFixed(6)}` +
+      (g && g.range_m != null ? `   range ${g.range_m.toFixed(1)} m   bearing ${String(Math.round(g.bearing_true) % 360).padStart(3, "0")}°   off bow ${g.heading_error > 0 ? "+" : ""}${Math.round(g.heading_error)}°` : "");
+    $("v").textContent = s.v.toFixed(2);
+    $("r").textContent = Math.abs(s.r).toFixed(2);
+    $("rDir").textContent = Math.abs(s.r) < 0.005 ? "rad/s" : "rad/s " + (s.r > 0 ? "left" : "right");
+    $("hdg").textContent = String(Math.round(s.heading_true) % 360).padStart(3, "0");
+    $("t").textContent = Math.floor(s.t);
+    const c = s.command;
+    const sgn = n => n == null ? "none" : (n > 0 ? "+" : "") + Math.round(n) + "°";
+    $("cmd").textContent = !c ? "none" : `${c.mode}  heading ${deg(c.heading_cmd_deg_true)}  error ${sgn(c.heading_error_deg)}  ` +
+      `speed ${c.speed_request || "none"}  ${s.vessel.kind} ${s.vessel.phase}`;
+    $("prog").textContent = !pr || pr.range_m == null ? "none" :
+      `${pr.status}  range ${pr.range_m.toFixed(2)} m  off line ${pr.cross_track_m == null ? "none" : pr.cross_track_m.toFixed(2) + " m"}` +
+      `  heading ${pr.heading_reached ? "reached" : "not reached"}  closing ${pr.closing == null ? "unknown" : pr.closing ? "yes" : "no"}` +
+      (pr.miss_m != null ? `  last miss ${pr.miss_m.toFixed(2)} m` : "");
+    const al = s.alerts.slice(-3).reverse();
+    $("alerts").textContent = al.length ? al.map(a => `${a.level} ${a.code}`).join(", ") : "none";
+    $("sent").textContent = s.last_sent || "none";
+    $("count").textContent = s.sent;
+    $("err").textContent = s.error || "none";
+    const fb = s.feedback;
+    $("fb").textContent = fb ? `L ${fb.L}  R ${fb.R}  battery ${(fb.v / 100).toFixed(2)} V  ${s.feedback_age.toFixed(1)} s ago` : "no feedback";
+    const link = $("link");
+    link.textContent = s.link === "dry" ? "dry run, nothing sent" : "link " + s.link;
+    link.className = "chip " + (s.error ? "bad" : s.link === "dry" ? "warn" : "ok");
+    const inp = $("input");
+    inp.style.display = s.mode === "manual" ? "" : "none";
+    inp.textContent = s.deadman ? "no input for 1 s, throttle 0" : "input live";
+    inp.className = "chip " + (s.deadman ? "warn" : "ok");
+    last = s;
+    if (mapView === "world" && world) drawWorld(s); else draw(s);
+  } catch (e) {
+    $("link").textContent = "helm server not answering"; $("link").className = "chip bad";
+  }
+}
+setInterval(poll, 100);
+showControls(); poll();
+</script>
+</body>
+</html>

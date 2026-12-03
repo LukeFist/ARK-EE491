@@ -1,0 +1,15 @@
+{
+  "model": "z = (scale * R) / sin(half_angle - bias)",
+  "R_m": 0.11,
+  "scale": 0.9895395843531566,
+  "bias_rad": -0.0009456947307467078,
+  "half_angle": "half the azimuth spread between the box's left and right edges at mid-height, through calib/intrinsics.json",
+  "n_shots": 36,
+  "range_m": [
+    0.25,
+    7.8
+  ],
+  "loo_median_abs_err_pct": 2.937483124901063,
+  "fitted_on": "/srv/ark/vision/data/real/2026-10-06/viewer/log.csv",
+  "date": "2026-10-06"
+}

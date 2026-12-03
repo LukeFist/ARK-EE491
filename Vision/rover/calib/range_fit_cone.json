@@ -1,0 +1,19 @@
+{
+  "model": "z = (scale * R) / sin(half_angle - bias)",
+  "class": "obstacle",
+  "object": "Adam's orange cone (RoadHero pop up)",
+  "R_m": 0.133,
+  "scale": 1.0,
+  "bias_rad": -0.00292,
+  "half_angle": "half the azimuth spread between the box's left and right edges at mid-height, through calib/intrinsics.json",
+  "boxes_from": "capsule_v3_640_ncnn_model at 640, conf 0.25",
+  "n_shots": 36,
+  "range_m": [
+    0.5,
+    7.9
+  ],
+  "loo_median_abs_err_pct": 3.16,
+  "loo_max_abs_err_pct": 23.4,
+  "fitted_on": "/srv/ark/vision/data/real/2026-11-11/viewer/log.csv (36 cone_d*.jpg)",
+  "date": "2026-11-10"
+}

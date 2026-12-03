@@ -1,0 +1,33 @@
+# CLDP on the rover Pi, started at boot and restarted if it stops.
+#
+# Before installing, change the three marked lines: the user, the HMI
+# laptop's Tailscale name or 100.x address, and the Pixhawk's by-id name
+# (ls /dev/serial/by-id/).
+#
+# Install:   sudo cp deploy/cldp.service /etc/systemd/system/
+#            sudo systemctl daemon-reload
+#            sudo systemctl enable --now cldp
+# Watch:     journalctl -u cldp -f
+# Stop:      sudo systemctl stop cldp        (disable to keep it off at boot)
+
+[Unit]
+Description=ARK CLDP - Pixhawk and NAV relay in, NMEA on UDP 10110 out
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+# CHANGE: the user that owns ~/ARK-491 (and is in the dialout group)
+User=luke
+WorkingDirectory=/home/luke/ARK-491
+# CHANGE: HMI_LAPTOP, and the Pixhawk's name under /dev/serial/by-id/
+ExecStart=/home/luke/ARK-491/.venv/bin/python -u run_cldp.py \
+    --pixhawk /dev/serial/by-id/usb-Holybro_CHANGE_ME-if00 \
+    --pixhawk-rate 10 --own-ais \
+    --nmea socket://127.0.0.1:10111 \
+    --host 127.0.0.1 --host HMI_LAPTOP \
+    --wait
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
