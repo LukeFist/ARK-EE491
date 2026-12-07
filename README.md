@@ -4,6 +4,8 @@ ARK (Autonomous Retrieval of KRUPS), Team 22, EE491.
 
 This repository holds what runs on the rover's Raspberry Pi 5, the HMI that runs on the operator's laptop, and the tests.
 
+The team's final report (EE491, Fall 2026) is [`reports/ARK_Final_Report_Team22.pdf`](reports/ARK_Final_Report_Team22.pdf).
+
 | Part | Where | What it does |
 | --- | --- | --- |
 | **CLDP** | `run_cldp.py`, `CLDP/` | Reads GPS and compass from the Pixhawk (M9N plugged in) and AIS traffic. Puts one NMEA 0183 stream on UDP 10110 for navigation and the HMI. |
