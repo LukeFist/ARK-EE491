@@ -45,9 +45,38 @@ Vision/rover/
 └── requirements.lock
 deploy/
 ├── cldp.service                systemd unit for CLDP at boot
-└── rover_up.sh                 CLDP + traffic, for integration runs
+├── rover_up.sh                 CLDP + traffic, for integration runs
+└── start_ark.sh                starts, stops or checks everything, with the folders set (copy to ~)
 ARK_HMI/                        HMI for the operator's laptop (python main.py)
 ```
+
+## Getting into the rover
+
+You set the rover up once with a monitor and keyboard. After that you SSH in from a laptop on the same WiFi. The rover's small OLED screen is covered by the parts on top, so it can't be used to read the IP.
+
+**You need:** a monitor, a micro HDMI to HDMI cable (the Pi 5 has micro HDMI ports), a USB keyboard and mouse, and a laptop on the same WiFi.
+
+1. Plug in the monitor, keyboard and mouse, and turn the rover on. The desktop logs in by itself as `ws`. Open a terminal from the top bar.
+2. Set a password you know for `ws` (it does not ask for the old one):
+   ```sh
+   sudo passwd ws
+   ```
+3. Connect it to WiFi. For eduroam, put your own linkblue login in the saved `eduroam` profile:
+   ```sh
+   sudo nmcli con modify eduroam 802-1x.identity "<linkblue>@uky.edu" 802-1x.password "<linkblue password>"
+   sudo nmcli con up eduroam
+   ```
+   For any other WiFi: `sudo nmcli dev wifi connect "<network name>" password "<wifi password>"`
+4. Find its IP: `hostname -I`. The first number is the IP.
+5. From your laptop on the same WiFi: `ssh ws@<IP>`, with the password from step 2.
+
+Notes:
+
+- The IP can change after a reboot or reconnect. If SSH stops working, plug the monitor back in and run `hostname -I` again.
+- `ugvrpi.local` does not work on eduroam, so use the IP.
+- To stop needing the IP, put the rover on your own Tailscale (already installed): `sudo tailscale up`, open the link it prints, and log in. Then `ssh ws@ugvrpi` works from anywhere on your tailnet.
+- If the rover can't find any WiFi it knows, it starts its own hotspot, `AccessPopup`, at `192.168.50.5`.
+- `ws` has full sudo. Everything below is already set up under `ws` on this rover.
 
 ## Setup (on the Pi)
 
@@ -70,12 +99,15 @@ cd /srv/ark/vision && python3 -m venv .venv && .venv/bin/pip install -r requirem
 `demo_rover.sh` expects CLDP at `/home/luke/ARK-491` by default, so set `CLDP_DIR=~/ARK-EE491`. To use other paths, also set
 `ARKNAV` and `VISION_DIR`.
 
+`deploy/start_ark.sh` sets all three for you. Copy it to the home folder: `cp deploy/start_ark.sh ~/`. `NavPathfinding/arknav/rover_calib.json` is this rover's gyro calibration, which the helm reads from `~/arknav`.
+
 ## Running
 
 **Everything at once:**
 
 ```sh
-sh ~/arknav/deploy/demo_rover.sh start     # also: stop, restart, status
+~/start_ark.sh start                       # also: stop, restart, status
+sh ~/arknav/deploy/demo_rover.sh start     # the same, if CLDP_DIR is set
 INDOOR=1 sh ~/arknav/deploy/demo_rover.sh  # helm + viewer only, board IMU, no GPS
 ```
 
